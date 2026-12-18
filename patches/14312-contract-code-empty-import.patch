@@ -1,0 +1,14 @@
+Upstream blockscout/blockscout#14312 (merged 2026-05-04, first released after 9.0.2): Chain.import returns {:ok, %{}} for an
+empty address list, which 9.0.2 does not match, so every ContractCode batch crashes and is retried forever.
+--- a/apps/indexer/lib/indexer/fetcher/contract_code.ex
++++ b/apps/indexer/lib/indexer/fetcher/contract_code.ex
+@@ -241,6 +241,9 @@ defmodule Indexer.Fetcher.ContractCode do
+         Accounts.drop(addresses)
+         {:ok, addresses}
+ 
++      {:ok, _} ->
++        {:ok, []}
++
+       {:error, step, reason, _changes_so_far} ->
+         Logger.error(
+           fn ->

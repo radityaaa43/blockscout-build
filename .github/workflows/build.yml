@@ -1,0 +1,50 @@
+# Build Blockscout 9.0.2 with upstream fix #14312 on a GitHub-hosted runner (the public images stop at 9.0.2 and lack the fix).
+# Pin by the digest in the job summary (KPID-poc/Rupiah-Digital-Eksplorasi platforms/besu-paladin/network/deploy/base/explorer).
+# Blockscout is GPL-3.0: the source is upstream at UPSTREAM_SHA plus patches/ in this repository.
+name: build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  packages: write
+env:
+  UPSTREAM: blockscout/blockscout
+  UPSTREAM_SHA: ed93c12dc1835ec0e7fb3e4be3504ceb7061610e # tag v9.0.2
+  RELEASE_VERSION: 9.0.2
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      IMAGE: ghcr.io/radityaaa43/blockscout:9.0.2-pr14312-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {path: build, persist-credentials: false}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: {repository: '${{ env.UPSTREAM }}', ref: '${{ env.UPSTREAM_SHA }}', path: src, persist-credentials: false}
+      - name: Patch
+        run: |
+          for p in build/patches/*.patch; do patch -d src -p1 --forward < "$p"; done
+          grep -n -A1 '{:ok, _} ->' src/apps/indexer/lib/indexer/fetcher/contract_code.ex
+      - uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567 # v3.3.0
+        with: {registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}'}
+      - name: Build
+        # the build args of upstream's release.yml at v9.0.2 (main image)
+        run: >-
+          docker build -f src/docker/Dockerfile
+          --build-arg DECODE_NOT_A_CONTRACT_CALLS=false --build-arg MIXPANEL_URL= --build-arg MIXPANEL_TOKEN=
+          --build-arg AMPLITUDE_URL= --build-arg AMPLITUDE_API_KEY=
+          --build-arg BLOCKSCOUT_VERSION=v$RELEASE_VERSION --build-arg RELEASE_VERSION=$RELEASE_VERSION
+          --label org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          --label org.opencontainers.image.revision=$UPSTREAM_SHA
+          --label org.opencontainers.image.licenses=GPL-3.0
+          -t "$IMAGE" src
+      - name: Push
+        run: docker push "$IMAGE"
+      - name: Digest
+        run: |
+          d=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")
+          { echo "pushed \`$IMAGE\`"; echo; echo "pin by digest: \`$d\`"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "digest=$d"
